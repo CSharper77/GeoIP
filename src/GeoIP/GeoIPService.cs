@@ -1,6 +1,5 @@
 ﻿using MaxMind.GeoIP2;
 using Microsoft.AspNetCore.Http;
-using System.Diagnostics;
 using System.Net;
 using System.Reflection;
 namespace GeoIP;
@@ -95,7 +94,10 @@ public class GeoIPService : IDisposable
         {
             var response = _reader.Country(ipAddress);
 
-            result.Country = response.Country.Name ?? UnknownConfigurationModel.Country;
+            result.Country = !string.IsNullOrEmpty(response.Country.IsoCode)
+                             && CountryTranslations.TryGetValue(response.Country.IsoCode, out var translated)
+                ? translated
+                : response.Country.Name ?? UnknownConfigurationModel.Country;
             result.CountryIsoCode = response.Country.IsoCode ?? UnknownConfigurationModel.CountryIsoCode;
 
             if (!string.IsNullOrWhiteSpace(result.CountryIsoCode))
