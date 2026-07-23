@@ -1,9 +1,21 @@
-<Project Sdk="Microsoft.NET.Sdk.Razor">
+﻿<Project Sdk="Microsoft.NET.Sdk.Razor">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
+    <Authors>CSharper77</Authors>
+    <Company>CSharper77</Company>
+    <PackageId>CSharper77.GeoIP</PackageId>
+    <Title>CSharper77.GeoIP</Title>
+    <Product>CSharper77.GeoIP</Product>
+    <Description>Get Public IP and country info</Description>
+    <PackageProjectUrl>https://github.com/CSharper77/GeoIP</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/CSharper77/GeoIP</RepositoryUrl>
+    <PackageTags>GeoIP</PackageTags>
+    <Version>1.0.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,6 +28,13 @@
 
   <ItemGroup>
     <EmbeddedResource Include="wwwroot\flags\*.svg" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md">
+      <Pack>True</Pack>
+      <PackagePath>\</PackagePath>
+    </None>
   </ItemGroup>
 
   <ItemGroup>
