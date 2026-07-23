@@ -1,0 +1,21 @@
+﻿@page "/"
+
+<PageTitle>Home</PageTitle>
+
+<h1>Hello, world!</h1>
+
+Welcome to your new app.
+@* <img src="@(Model.CountryImageBase64ForHtml)" alt="GeoIP" width="20" title="France"/> *@
+<GeoIP.IPCountry IP="@IP" />
+@code{
+
+    public string IP { get; set; } = "82.66.73.74";
+    public GeoIP.GeoIPModel Model { get; set; }
+
+        override protected void OnInitialized()
+    {
+
+        var client = new GeoIP.GeoIPService();
+        Model = client.GetGeoIP(IP);
+    }
+}
