@@ -1,14 +1,13 @@
 @using Microsoft.AspNetCore.Http
-@inject IHttpContextAccessor HttpContextAccessor
 @inject GeoIP.GeoIPService GeoIPService
 
-@if(Model is not null)
+@if (Model is not null)
 {
     <img src="@Model.CountryImageBase64ForHtml" width="@Width" height="@Height" alt="@Model.Country" title="@Model.Country" />
 }
 
 
-@code{
+@code {
 
     /// <summary>
     /// Use this property to set the IP address for which you want to retrieve the GeoIP information, and override the HttpContext
@@ -30,8 +29,13 @@
 
     protected override void OnInitialized()
     {
-        
-        Model = GeoIPService.GetGeoIP(IP);
+        if (string.IsNullOrWhiteSpace(IP) && HttpContext is null)
+            throw new ArgumentException("Either the IP or HttpContext parameter must be provided.");
+
+        if (!string.IsNullOrWhiteSpace(IP))
+            Model = GeoIPService.GetGeoIP(IP);
+        else if (HttpContext is not null)
+            Model = GeoIPService.GetGeoIP(HttpContext);
     }
 
 }
