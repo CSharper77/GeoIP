@@ -15,12 +15,8 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/CSharper77/GeoIP</RepositoryUrl>
     <PackageTags>GeoIP</PackageTags>
-    <Version>1.0.3</Version>
+    <Version>1.0.4</Version>
   </PropertyGroup>
-
-  <ItemGroup>
-    <None Remove="Resources\GeoLite2-Country.mmdb" />
-  </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="Resources\GeoLite2-Country.mmdb" />
@@ -28,10 +24,6 @@
 
   <ItemGroup>
     <EmbeddedResource Include="wwwroot\flags\*.svg" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Content Remove="wwwroot\flags\nn.svg" />
   </ItemGroup>
 
   <ItemGroup>

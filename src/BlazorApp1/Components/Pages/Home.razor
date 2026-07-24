@@ -7,7 +7,7 @@
 
 Welcome to your new app.
 @* <img src="@(Model.CountryImageBase64ForHtml)" alt="GeoIP" width="20" title="France"/> *@
-<GeoIP.IPCountry IP="@IP" />
+<GeoIP.IPCountry CountryIsoCode="fr" css="ff"  />
 @code{
 
     public string IP { get; set; } = "::1";

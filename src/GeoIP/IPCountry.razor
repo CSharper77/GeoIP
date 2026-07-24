@@ -3,9 +3,9 @@
 @using Microsoft.AspNetCore.Http
 @inject IGeoIPService GeoIPService
 
-@if (Model is not null)
+@if (CountryInfo is not null)
 {
-    <img src="@Model.CountryInfo?.CountryImageBase64ForHtml" width="@Width" height="@Height" alt="@Model.CountryInfo?.Country" title="@Model.CountryInfo?.Country" />
+    <img src="@CountryInfo.CountryImageBase64ForHtml" width="@Width" height="@Height" alt="@CountryInfo.Country" title="@CountryInfo.Country" @attributes="@Attributes" />
 }
 
 
@@ -21,7 +21,12 @@
     [Parameter]
     public HttpContext? HttpContext { get; set; }
 
-    private GeoIpInfoModel Model { get; set; } = default!;
+    /// Use this property to set country iso to get the country name and country image, and override the IP paramater and HttpContext
+    [Parameter]
+    public string? CountryIsoCode { get; set; }
+
+    private CountryInfoModel CountryInfo { get; set; } = default!;
+
 
     [Parameter]
     public int Width { get; set; } = 20;
@@ -29,15 +34,20 @@
     [Parameter]
     public int? Height { get; set; }
 
-    protected override void OnInitialized()
+    [Parameter(CaptureUnmatchedValues = true)]
+    public Dictionary<string,object> Attributes { get; set; }
+
+        protected override void OnInitialized()
     {
-        if (string.IsNullOrWhiteSpace(IP) && HttpContext is null)
-            throw new ArgumentException("Either the IP or HttpContext parameter must be provided.");
+        if (string.IsNullOrWhiteSpace(IP) && HttpContext is null && CountryIsoCode is null)
+            throw new ArgumentException("Either the IP, HttpContext or CountryIsoCode parameter must be provided.");
 
         if (!string.IsNullOrWhiteSpace(IP))
-            Model = GeoIPService.GetGeoIP(IP);
+            CountryInfo = GeoIPService.GetGeoIP(IP).CountryInfo;
         else if (HttpContext is not null)
-            Model = GeoIPService.GetGeoIP(HttpContext);
+            CountryInfo = GeoIPService.GetGeoIP(HttpContext).CountryInfo;
+        else if (!string.IsNullOrWhiteSpace(CountryIsoCode))
+            CountryInfo = GeoIPService.GetCountryInfoModel(CountryIsoCode);
     }
 
 }
