@@ -1,4 +1,5 @@
-﻿using MaxMind.GeoIP2;
+﻿using GeoIP.Models;
+using MaxMind.GeoIP2;
 using Microsoft.AspNetCore.Http;
 using System.Net;
 using System.Reflection;
@@ -10,9 +11,9 @@ public class GeoIPService : IDisposable
     private readonly MemoryStream _memoryStream;
     private readonly Dictionary<string, string> _flagsCache = new(StringComparer.OrdinalIgnoreCase);
 
-    private GeoIPModel UnknownConfigurationModel { get; }
+    private GeoIpInfoModel UnknownConfigurationModel { get; }
 
-    public GeoIPService(GeoIPModel? unknownConfigurationModel = null)
+    public GeoIPService(GeoIpInfoModel? unknownConfigurationModel = null)
     {
         var assembly = Assembly.GetExecutingAssembly();
 
@@ -54,17 +55,20 @@ public class GeoIPService : IDisposable
             _flagsCache[isoCode] = $"{Convert.ToBase64String(ms.ToArray())}";
         }
 
-        UnknownConfigurationModel = unknownConfigurationModel ?? new GeoIPModel
+        UnknownConfigurationModel = unknownConfigurationModel ?? new GeoIpInfoModel
         {
-            Country = "Unknown",
             IP = "Unknown",
-            CountryImageBase64 = "Unknown",
-            CountryUrl = "Unknown",
+            CountryInfo = new CountryInfoModel
+            {
+                Country = "Unknown",
+                CountryImageBase64 = "Unknown",
+                CountryUrl = "Unknown",
+            }
         };
     }
 
 
-    public GeoIPModel GetGeoIP(string? ip)
+    public GeoIpInfoModel GetGeoIP(string? ip)
     {
         if (string.IsNullOrWhiteSpace(ip))
         {
@@ -74,7 +78,7 @@ public class GeoIPService : IDisposable
         return GetModelUsingIP(ip);
     }
 
-    public GeoIPModel GetGeoIP(HttpContext context)
+    public GeoIpInfoModel GetGeoIP(HttpContext context)
     {
         var ipString = GetClientIpAddress(context);
         if (string.IsNullOrWhiteSpace(ipString))
@@ -85,28 +89,44 @@ public class GeoIPService : IDisposable
         return GetModelUsingIP(ipString);
     }
 
-    private GeoIPModel GetModelUsingIP(string ipString)
+    private GeoIpInfoModel GetModelUsingIP(string ipString)
     {
-        var result = new GeoIPModel();
+        var result = new GeoIpInfoModel();
+        result.CountryInfo = new CountryInfoModel();
         result.IP = ipString;
 
         if (IPAddress.TryParse(ipString, out var ipAddress))
         {
             var response = _reader.Country(ipAddress);
 
-            result.Country = !string.IsNullOrEmpty(response.Country.IsoCode)
+            result.CountryInfo.Country = !string.IsNullOrEmpty(response.Country.IsoCode)
                              && CountryTranslations.TryGetValue(response.Country.IsoCode, out var translated)
                 ? translated
-                : response.Country.Name ?? UnknownConfigurationModel.Country;
-            result.CountryIsoCode = response.Country.IsoCode ?? UnknownConfigurationModel.CountryIsoCode;
+                : response.Country.Name ?? UnknownConfigurationModel.CountryInfo.Country;
+            result.CountryInfo.CountryIsoCode = response.Country.IsoCode ?? UnknownConfigurationModel.CountryInfo.CountryIsoCode;
 
-            if (!string.IsNullOrWhiteSpace(result.CountryIsoCode))
+            if (!string.IsNullOrWhiteSpace(result.CountryInfo.CountryIsoCode))
             {
-                result.CountryUrl = $"_content/GeoIP/flags/{result.CountryIsoCode}.svg";
-                result.CountryImageBase64 = GetFlagBase64(result.CountryIsoCode);
+                result.CountryInfo.CountryUrl = $"_content/GeoIP/flags/{result.CountryInfo.CountryIsoCode}.svg";
+                result.CountryInfo.CountryImageBase64 = GetFlagBase64(result.CountryInfo.CountryIsoCode);
             }
         }
 
+        return result;
+    }
+
+    public CountryInfoModel GetCountryInfoModel(string countryIsoCode)
+    {
+        var result = new CountryInfoModel
+        {
+            CountryIsoCode = countryIsoCode,
+            Country = !string.IsNullOrEmpty(countryIsoCode)
+                && CountryTranslations.TryGetValue(countryIsoCode, out var translated)
+                ? translated
+                : UnknownConfigurationModel.CountryInfo.Country,
+            CountryUrl = $"_content/GeoIP/flags/{countryIsoCode}.svg",
+            CountryImageBase64 = GetFlagBase64(countryIsoCode)
+        };
         return result;
     }
 

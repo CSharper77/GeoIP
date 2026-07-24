@@ -1,9 +1,10 @@
+@using GeoIP.Models
 @using Microsoft.AspNetCore.Http
 @inject GeoIP.GeoIPService GeoIPService
 
 @if (Model is not null)
 {
-    <img src="@Model.CountryImageBase64ForHtml" width="@Width" height="@Height" alt="@Model.Country" title="@Model.Country" />
+    <img src="@Model.CountryInfo?.CountryImageBase64ForHtml" width="@Width" height="@Height" alt="@Model.CountryInfo?.Country" title="@Model.CountryInfo?.Country" />
 }
 
 
@@ -19,7 +20,7 @@
     [Parameter]
     public HttpContext? HttpContext { get; set; }
 
-    private GeoIPModel Model { get; set; } = default!;
+    private GeoIpInfoModel Model { get; set; } = default!;
 
     [Parameter]
     public int Width { get; set; } = 20;

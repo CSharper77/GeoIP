@@ -10,12 +10,13 @@ Welcome to your new app.
 @code{
 
     public string IP { get; set; } = "82.66.73.74";
-    public GeoIP.GeoIPModel Model { get; set; }
+    public GeoIP.Models.GeoIpInfoModel Model { get; set; }
 
-        override protected void OnInitialized()
+    override protected void OnInitialized()
     {
 
         var client = new GeoIP.GeoIPService();
         Model = client.GetGeoIP(IP);
+
     }
 }
