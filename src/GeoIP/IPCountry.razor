@@ -1,6 +1,7 @@
 @using GeoIP.Models
+@using GeoIP
 @using Microsoft.AspNetCore.Http
-@inject GeoIP.GeoIPService GeoIPService
+@inject IGeoIPService GeoIPService
 
 @if (Model is not null)
 {

@@ -1,5 +1,6 @@
 ﻿@page "/"
-
+@using GeoIP
+@inject IGeoIPService GeoIPService
 <PageTitle>Home</PageTitle>
 
 <h1>Hello, world!</h1>
@@ -14,9 +15,7 @@ Welcome to your new app.
 
     override protected void OnInitialized()
     {
-
-        var client = new GeoIP.GeoIPService();
-        Model = client.GetGeoIP(IP);
+        Model = GeoIPService.GetGeoIP(IP);
 
     }
 }
