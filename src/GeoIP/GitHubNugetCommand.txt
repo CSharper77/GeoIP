@@ -1,0 +1,1 @@
+dotnet nuget push bin/Release/GeoIP.1.0.1.nupkg --source github
