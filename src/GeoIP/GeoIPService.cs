@@ -5,7 +5,7 @@ using System.Net;
 using System.Reflection;
 namespace GeoIP;
 
-public class GeoIPService : IDisposable
+public class GeoIPService : IDisposable, IGeoIPService
 {
     private readonly DatabaseReader _reader;
     private readonly MemoryStream _memoryStream;
