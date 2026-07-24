@@ -10,10 +10,10 @@ public class GeoIPService : IDisposable, IGeoIPService
     private readonly DatabaseReader _reader;
     private readonly MemoryStream _memoryStream;
     private readonly Dictionary<string, string> _flagsCache = new(StringComparer.OrdinalIgnoreCase);
-
+    private const string DefaultUnknownCountryIsoCode = "nn"; // NN is often used to represent an unknown country
     private GeoIpInfoModel UnknownConfigurationModel { get; }
 
-    public GeoIPService(GeoIpInfoModel? unknownConfigurationModel = null)
+    public GeoIPService()
     {
         var assembly = Assembly.GetExecutingAssembly();
 
@@ -55,14 +55,15 @@ public class GeoIPService : IDisposable, IGeoIPService
             _flagsCache[isoCode] = $"{Convert.ToBase64String(ms.ToArray())}";
         }
 
-        UnknownConfigurationModel = unknownConfigurationModel ?? new GeoIpInfoModel
+        UnknownConfigurationModel =  new GeoIpInfoModel
         {
             IP = "Unknown",
             CountryInfo = new CountryInfoModel
             {
-                Country = "Unknown",
-                CountryImageBase64 = "Unknown",
-                CountryUrl = "Unknown",
+                Country = CountryTranslations.TryGetValue(DefaultUnknownCountryIsoCode.ToUpper(), out var translated) ? translated : throw new Exception("No translation for unknown country"),
+                CountryImageBase64 = GetFlagBase64(DefaultUnknownCountryIsoCode),
+                CountryUrl = $"_content/GeoIP/flags/{DefaultUnknownCountryIsoCode}.svg",
+                CountryIsoCode = DefaultUnknownCountryIsoCode
             }
         };
     }
@@ -97,20 +98,27 @@ public class GeoIPService : IDisposable, IGeoIPService
 
         if (IPAddress.TryParse(ipString, out var ipAddress))
         {
-            var response = _reader.Country(ipAddress);
-
-            result.CountryInfo.Country = !string.IsNullOrEmpty(response.Country.IsoCode)
+            if(_reader.TryCountry(ipAddress, out var response))
+            {
+                result.CountryInfo.Country = !string.IsNullOrEmpty(response.Country.IsoCode)
                              && CountryTranslations.TryGetValue(response.Country.IsoCode, out var translated)
                 ? translated
                 : response.Country.Name ?? UnknownConfigurationModel.CountryInfo.Country;
-            result.CountryInfo.CountryIsoCode = response.Country.IsoCode ?? UnknownConfigurationModel.CountryInfo.CountryIsoCode;
+                result.CountryInfo.CountryIsoCode = response.Country.IsoCode ?? UnknownConfigurationModel.CountryInfo.CountryIsoCode;
 
-            if (!string.IsNullOrWhiteSpace(result.CountryInfo.CountryIsoCode))
-            {
-                result.CountryInfo.CountryUrl = $"_content/GeoIP/flags/{result.CountryInfo.CountryIsoCode}.svg";
-                result.CountryInfo.CountryImageBase64 = GetFlagBase64(result.CountryInfo.CountryIsoCode);
+                if (!string.IsNullOrWhiteSpace(result.CountryInfo.CountryIsoCode))
+                {
+                    result.CountryInfo.CountryUrl = $"_content/GeoIP/flags/{result.CountryInfo.CountryIsoCode}.svg";
+                    result.CountryInfo.CountryImageBase64 = GetFlagBase64(result.CountryInfo.CountryIsoCode);
+                }
+                
             }
+            else
+                return UnknownConfigurationModel;
+
         }
+        else
+            return UnknownConfigurationModel;
 
         return result;
     }

@@ -615,6 +615,9 @@
   <data name="NL" xml:space="preserve">
     <value>Pays-Bas</value>
   </data>
+  <data name="NN" xml:space="preserve">
+    <value>Inconnue</value>
+  </data>
   <data name="NO" xml:space="preserve">
     <value>Norvège</value>
   </data>
