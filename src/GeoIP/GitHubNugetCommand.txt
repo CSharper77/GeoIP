@@ -1,1 +1,3 @@
 dotnet nuget push bin/Release/GeoIP.1.0.1.nupkg --source github
+
+dotnet nuget push bin/Release/GeoIP.1.0.4.nupkg --source github --api-key "My Git hub key without quotes"
