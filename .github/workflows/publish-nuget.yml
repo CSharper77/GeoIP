@@ -25,36 +25,34 @@ jobs:
           dotnet-version: '10.0' # Match your target .NET SDK version
 
       - name: Restore Dependencies
-        run: dotnet restore
+        run: dotnet restore src/GeoIP.slnx
 
       - name: Build Project
-        run: dotnet build --configuration Release --no-restore
+        run: dotnet build src/GeoIP.slnx --configuration Release --no-restore
 
       - name: Run Unit Tests
-        run: dotnet test --configuration Release --no-build --verbosity normal
+        run: dotnet test src/GeoIP.Tests/GeoIP.Tests.csproj --configuration Release --verbosity normal
 
-      # Create dynamic versioning: e.g., 1.0.0-ci.<build_number> or controlled via run_number
-      # Adjust major/minor numbers (e.g., 1.0) to match your current release track.
       - name: Pack NuGet Package
         run: >
-          dotnet pack 
-          --configuration Release 
-          --no-build 
-          --output ./nupkg 
+          dotnet pack src/GeoIP/GeoIP.csproj
+          --configuration Release
+          --no-build
+          --output ./nupkg
           -p:PackageVersion=1.0.${{ github.run_number }}
 
       - name: Add GitHub Packages Nuget Source
         run: >
-          dotnet nuget add source 
-          --username ${{ github.actor }} 
-          --password ${{ secrets.GITHUB_TOKEN }} 
-          --store-password-in-clear-text 
-          --name github 
+          dotnet nuget add source
+          --username ${{ github.actor }}
+          --password ${{ secrets.GITHUB_TOKEN }}
+          --store-password-in-clear-text
+          --name github
           "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json"
 
       - name: Push Package to GitHub Packages
         run: >
-          dotnet nuget push ./nupkg/*.nupkg 
-          --source "github" 
-          --api-key ${{ secrets.GITHUB_TOKEN }} 
+          dotnet nuget push ./nupkg/*.nupkg
+          --source "github"
+          --api-key ${{ secrets.GITHUB_TOKEN }}
           --skip-duplicate
