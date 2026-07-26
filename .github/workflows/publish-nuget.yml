@@ -1,0 +1,59 @@
+name: Build & Publish NuGet Package
+
+on:
+  push:
+    branches:
+      - master # Triggers automatically when code reaches master
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # Grants permission to push to GitHub Packages
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Fetches full history for proper versioning/git tags if used
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x' # Match your target .NET SDK version
+
+      - name: Restore Dependencies
+        run: dotnet restore
+
+      - name: Build Project
+        run: dotnet build --configuration Release --no-restore
+
+      - name: Run Unit Tests
+        run: dotnet test --configuration Release --no-build --verbosity normal
+
+      # Create dynamic versioning: e.g., 1.0.0-ci.<build_number> or controlled via run_number
+      # Adjust major/minor numbers (e.g., 1.0) to match your current release track.
+      - name: Pack NuGet Package
+        run: >
+          dotnet pack 
+          --configuration Release 
+          --no-build 
+          --output ./nupkg 
+          -p:PackageVersion=1.0.${{ github.run_number }}
+
+      - name: Add GitHub Packages Nuget Source
+        run: >
+          dotnet nuget add source 
+          --username ${{ github.actor }} 
+          --password ${{ secrets.GITHUB_TOKEN }} 
+          --store-password-in-clear-text 
+          --name github 
+          "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json"
+
+      - name: Push Package to GitHub Packages
+        run: >
+          dotnet nuget push ./nupkg/*.nupkg 
+          --source "github" 
+          --api-key ${{ secrets.GITHUB_TOKEN }} 
+          --skip-duplicate
