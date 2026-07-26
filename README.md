@@ -1,3 +1,5 @@
+![Tests](https://github.com/CSharper77/GeoIP/actions/workflows/publish-nuget.yml/badge.svg)
+
 # GeoIP
 
 A lightweight Blazor library for retrieving geolocation information from IP addresses. Built on top of [MaxMind GeoLite2](https://www.maxmind.com/en/geolite2/signup) with built-in country flag images and multi-language support.
