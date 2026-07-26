@@ -17,11 +17,12 @@ public class GeoIPService : IDisposable, IGeoIPService
     private const string DefaultUnknownCountryIsoCode = "nn";
     private GeoIpInfoModel _unknownConfigurationModel = null!;
     private bool _initialized;
+
     public void Initialize(ILogger<GeoIPService> logger)
     {
         if (_initialized) return;
         _initialized = true;
-        logger.LogInformation("GeoIP initializing...");
+        logger.LogInformation("GeoIP initializing....");
         var totalSw = Stopwatch.StartNew();
 
         var assembly = Assembly.GetExecutingAssembly();
