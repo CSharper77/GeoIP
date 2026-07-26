@@ -33,21 +33,12 @@ jobs:
       - name: Run Unit Tests
         run: dotnet test src/GeoIP.Tests/GeoIP.Tests.csproj --configuration Release --verbosity normal
 
-      - name: Get Version from csproj
-        id: version
-        run: |
-          VERSION=$(grep -oP '<Version>\K[^<]+' src/GeoIP/GeoIP.csproj)
-          MAJOR=$(echo $VERSION | cut -d. -f1)
-          MINOR=$(echo $VERSION | cut -d. -f2)
-          echo "pkg_version=${MAJOR}.${MINOR}.${{ github.run_number }}" >> $GITHUB_OUTPUT
-
       - name: Pack NuGet Package
         run: >
           dotnet pack src/GeoIP/GeoIP.csproj
           --configuration Release
           --no-build
           --output ./nupkg
-          -p:PackageVersion=${{ steps.version.outputs.pkg_version }}
 
       - name: Add GitHub Packages Nuget Source
         run: >
