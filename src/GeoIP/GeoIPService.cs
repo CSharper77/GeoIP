@@ -22,7 +22,7 @@ public class GeoIPService : IDisposable, IGeoIPService
     {
         if (_initialized) return;
         _initialized = true;
-        logger.LogInformation("GeoIP initializing...");
+        logger.LogInformation("GeoIP initializing....");
         var totalSw = Stopwatch.StartNew();
 
         var assembly = Assembly.GetExecutingAssembly();
