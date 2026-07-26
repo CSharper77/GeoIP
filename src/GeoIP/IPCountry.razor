@@ -8,7 +8,6 @@
     <img src="@CountryInfo.CountryImageBase64ForHtml" width="@Width" height="@Height" alt="@CountryInfo.Country" title="@CountryInfo.Country" @attributes="@Attributes" />
 }
 
-
 @code {
 
     /// <summary>
@@ -17,16 +16,19 @@
     [Parameter]
     public string? IP { get; set; }
 
-    /// Use this property to set the IP address for which you want to retrieve the GeoIP information, and override the IP paramater
+    /// <summary>
+    /// Use this property to set the IP address for which you want to retrieve the GeoIP information, and override the IP parameter
+    /// </summary>
     [Parameter]
     public HttpContext? HttpContext { get; set; }
 
-    /// Use this property to set country iso to get the country name and country image, and override the IP paramater and HttpContext
+    /// <summary>
+    /// Use this property to set country iso to get the country name and country image, and override the IP parameter and HttpContext
+    /// </summary>
     [Parameter]
     public string? CountryIsoCode { get; set; }
 
-    private CountryInfoModel CountryInfo { get; set; } = default!;
-
+    private CountryInfoModel? CountryInfo { get; set; }
 
     [Parameter]
     public int Width { get; set; } = 20;
@@ -35,19 +37,19 @@
     public int? Height { get; set; }
 
     [Parameter(CaptureUnmatchedValues = true)]
-    public Dictionary<string,object> Attributes { get; set; }
+    public Dictionary<string, object>? Attributes { get; set; }
 
-        protected override void OnInitialized()
+    protected override void OnParametersSet()
     {
-        if (string.IsNullOrWhiteSpace(IP) && HttpContext is null && CountryIsoCode is null)
+        if (string.IsNullOrWhiteSpace(IP) && HttpContext is null && string.IsNullOrWhiteSpace(CountryIsoCode))
             throw new ArgumentException("Either the IP, HttpContext or CountryIsoCode parameter must be provided.");
 
-        if (!string.IsNullOrWhiteSpace(IP))
+        if (!string.IsNullOrWhiteSpace(CountryIsoCode))
+            CountryInfo = GeoIPService.GetCountryInfoModel(CountryIsoCode);
+        else if (!string.IsNullOrWhiteSpace(IP))
             CountryInfo = GeoIPService.GetGeoIP(IP).CountryInfo;
         else if (HttpContext is not null)
             CountryInfo = GeoIPService.GetGeoIP(HttpContext).CountryInfo;
-        else if (!string.IsNullOrWhiteSpace(CountryIsoCode))
-            CountryInfo = GeoIPService.GetCountryInfoModel(CountryIsoCode);
     }
 
 }

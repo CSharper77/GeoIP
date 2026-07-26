@@ -1,45 +1,41 @@
-﻿using GeoIP.Models;
-using MaxMind.GeoIP2;
-using Microsoft.AspNetCore.Http;
+﻿using System.Collections.Frozen;
 using System.Net;
 using System.Reflection;
+using GeoIP.Models;
+using MaxMind.GeoIP2;
+using Microsoft.AspNetCore.Http;
+
 namespace GeoIP;
 
 public class GeoIPService : IDisposable, IGeoIPService
 {
     private readonly DatabaseReader _reader;
     private readonly MemoryStream _memoryStream;
-    private readonly Dictionary<string, string> _flagsCache = new(StringComparer.OrdinalIgnoreCase);
-    private const string DefaultUnknownCountryIsoCode = "nn"; // NN is often used to represent an unknown country
+    private readonly FrozenDictionary<string, string> _flagsCache;
+    private const string DefaultUnknownCountryIsoCode = "nn";
     private GeoIpInfoModel UnknownConfigurationModel { get; }
 
     public GeoIPService()
     {
         var assembly = Assembly.GetExecutingAssembly();
+        const string resourceName = "GeoIP.Resources.GeoLite2-Country.mmdb";
 
-        // Note: The resource name follows the pattern: YourRootNamespace.FolderName.FileName.mmdb
-        // You can check exact names using assembly.GetManifestResourceNames() if it fails.
-        string resourceName = "GeoIP.Resources.GeoLite2-Country.mmdb";
-
-        using (Stream? resourceStream = assembly.GetManifestResourceStream(resourceName))
+        using (var resourceStream = assembly.GetManifestResourceStream(resourceName))
         {
             if (resourceStream == null)
             {
                 throw new FileNotFoundException($"Embedded database not found: {resourceName}");
             }
 
-            // Copy to a MemoryStream so DatabaseReader can consume it.
-            // DatabaseReader requires a seekable stream.
             _memoryStream = new MemoryStream();
             resourceStream.CopyTo(_memoryStream);
-            _memoryStream.Position = 0; // Reset position to the beginning
+            _memoryStream.Position = 0;
         }
 
-        // Initialize the MaxMind reader using the memory stream
         _reader = new DatabaseReader(_memoryStream);
 
-        // cache flags
-        var prefix = "GeoIP.wwwroot.flags.";
+        var flagsDict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        const string prefix = "GeoIP.wwwroot.flags.";
         foreach (var name in assembly.GetManifestResourceNames())
         {
             if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !name.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
@@ -52,22 +48,26 @@ public class GeoIPService : IDisposable, IGeoIPService
             stream.CopyTo(ms);
 
             var isoCode = name[prefix.Length..^4];
-            _flagsCache[isoCode] = $"{Convert.ToBase64String(ms.ToArray())}";
+            flagsDict[isoCode] = Convert.ToBase64String(ms.ToArray());
         }
+        _flagsCache = flagsDict.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
-        UnknownConfigurationModel =  new GeoIpInfoModel
+        var unknownCountryName = CountryTranslations.TryGetValue(DefaultUnknownCountryIsoCode, out var translated)
+            ? translated
+            : "Unknown";
+
+        UnknownConfigurationModel = new GeoIpInfoModel
         {
             IP = "Unknown",
             CountryInfo = new CountryInfoModel
             {
-                Country = CountryTranslations.TryGetValue(DefaultUnknownCountryIsoCode.ToUpper(), out var translated) ? translated : throw new Exception("No translation for unknown country"),
+                Country = unknownCountryName,
                 CountryImageBase64 = GetFlagBase64(DefaultUnknownCountryIsoCode),
                 CountryUrl = $"_content/GeoIP/flags/{DefaultUnknownCountryIsoCode}.svg",
                 CountryIsoCode = DefaultUnknownCountryIsoCode
             }
         };
     }
-
 
     public GeoIpInfoModel GetGeoIP(string? ip)
     {
@@ -92,150 +92,181 @@ public class GeoIPService : IDisposable, IGeoIPService
 
     private GeoIpInfoModel GetModelUsingIP(string ipString)
     {
-        var result = new GeoIpInfoModel();
-        result.CountryInfo = new CountryInfoModel();
-        result.IP = ipString;
-
-        if (IPAddress.TryParse(ipString, out var ipAddress))
+        if (!IPAddress.TryParse(ipString, out var ipAddress) || !_reader.TryCountry(ipAddress, out var response))
         {
-            if(_reader.TryCountry(ipAddress, out var response))
-            {
-                result.CountryInfo.Country = !string.IsNullOrEmpty(response.Country.IsoCode)
-                             && CountryTranslations.TryGetValue(response.Country.IsoCode, out var translated)
-                ? translated
-                : response.Country.Name ?? UnknownConfigurationModel.CountryInfo.Country;
-                result.CountryInfo.CountryIsoCode = response.Country.IsoCode ?? UnknownConfigurationModel.CountryInfo.CountryIsoCode;
+            return UnknownConfigurationModel;
+        }
 
-                if (!string.IsNullOrWhiteSpace(result.CountryInfo.CountryIsoCode))
-                {
-                    result.CountryInfo.CountryUrl = $"_content/GeoIP/flags/{result.CountryInfo.CountryIsoCode}.svg";
-                    result.CountryInfo.CountryImageBase64 = GetFlagBase64(result.CountryInfo.CountryIsoCode);
-                }
-                
-            }
-            else
-                return UnknownConfigurationModel;
+        var isoCode = response.Country.IsoCode;
+        string countryIso = !string.IsNullOrWhiteSpace(isoCode)
+            ? isoCode
+            : (UnknownConfigurationModel.CountryInfo.CountryIsoCode ?? DefaultUnknownCountryIsoCode);
 
+        string countryName;
+        if (!string.IsNullOrEmpty(isoCode) && CountryTranslations.TryGetValue(isoCode, out var translated))
+        {
+            countryName = translated!;
         }
         else
-            return UnknownConfigurationModel;
+        {
+            countryName = response.Country.Name ?? UnknownConfigurationModel.CountryInfo.Country ?? "Unknown";
+        }
 
-        return result;
+        return new GeoIpInfoModel
+        {
+            IP = ipString,
+            CountryInfo = new CountryInfoModel
+            {
+                CountryIsoCode = countryIso,
+                Country = countryName,
+                CountryUrl = $"_content/GeoIP/flags/{countryIso}.svg",
+                CountryImageBase64 = GetFlagBase64(countryIso)
+            }
+        };
     }
 
     public CountryInfoModel GetCountryInfoModel(string countryIsoCode)
     {
-        var result = new CountryInfoModel
+        var isoCode = string.IsNullOrWhiteSpace(countryIsoCode) ? DefaultUnknownCountryIsoCode : countryIsoCode;
+        var countryName = CountryTranslations.TryGetValue(isoCode, out var translated)
+            ? translated!
+            : UnknownConfigurationModel.CountryInfo.Country;
+
+        return new CountryInfoModel
         {
-            CountryIsoCode = countryIsoCode,
-            Country = !string.IsNullOrEmpty(countryIsoCode)
-                && CountryTranslations.TryGetValue(countryIsoCode, out var translated)
-                ? translated
-                : UnknownConfigurationModel.CountryInfo.Country,
-            CountryUrl = $"_content/GeoIP/flags/{countryIsoCode}.svg",
-            CountryImageBase64 = GetFlagBase64(countryIsoCode)
+            CountryIsoCode = isoCode,
+            Country = countryName,
+            CountryUrl = $"_content/GeoIP/flags/{isoCode}.svg",
+            CountryImageBase64 = GetFlagBase64(isoCode)
         };
-        return result;
     }
 
-    private string? GetFlagBase64(string isoCode)
+    private string? GetFlagBase64(string? isoCode)
     {
+        if (string.IsNullOrEmpty(isoCode)) return null;
         return _flagsCache.TryGetValue(isoCode, out var base64) ? base64 : null;
     }
 
-
-    private string? GetClientIpAddress(HttpContext context)
+    private static string? GetClientIpAddress(HttpContext context)
     {
         if (context == null)
             return null;
 
-        string? ipAddress = null;
+        var headers = context.Request.Headers;
 
-        // 1. Check Cloudflare specific header
-        ipAddress = context.Request.Headers["CF-Connecting-IP"].FirstOrDefault();
-
-        // 2. Check standard Forwarded headers (RFC 7239)
-        if (string.IsNullOrEmpty(ipAddress))
+        // 1. Check Cloudflare header
+        if (headers.TryGetValue("CF-Connecting-IP", out var cfIp) && !string.IsNullOrWhiteSpace(cfIp))
         {
-            ipAddress = context.Request.Headers["Forwarded"].FirstOrDefault();
-            if (!string.IsNullOrEmpty(ipAddress))
+            var rawIp = GetFirstIpAddress(cfIp.ToString());
+            if (IsValidIp(rawIp)) return rawIp;
+        }
+
+        // 2. Check standard Forwarded header (RFC 7239)
+        if (headers.TryGetValue("Forwarded", out var forwarded) && !string.IsNullOrWhiteSpace(forwarded))
+        {
+            var rawIp = ParseForwardedHeader(forwarded.ToString());
+            if (IsValidIp(rawIp)) return rawIp;
+        }
+
+        // 3. Check X-Forwarded-For header
+        if (headers.TryGetValue("X-Forwarded-For", out var xForwardedFor) && !string.IsNullOrWhiteSpace(xForwardedFor))
+        {
+            var rawIp = GetFirstIpAddress(xForwardedFor.ToString());
+            if (IsValidIp(rawIp)) return rawIp;
+        }
+
+        // 4. Check X-Real-IP
+        if (headers.TryGetValue("X-Real-IP", out var xRealIp) && !string.IsNullOrWhiteSpace(xRealIp))
+        {
+            var rawIp = CleanIpString(xRealIp.ToString());
+            if (IsValidIp(rawIp)) return rawIp;
+        }
+
+        // 5. Fallback to RemoteIpAddress
+        var remoteIp = context.Connection.RemoteIpAddress;
+        if (remoteIp != null)
+        {
+            if (remoteIp.IsIPv4MappedToIPv6)
             {
-                // Parse standard Forwarded header format (e.g.,for=192.0.2.60;proto=http;by=203.0.113.43)
-                foreach (var part in ipAddress.Split(';'))
-                {
-                    if (part.Trim().StartsWith("for=", StringComparison.OrdinalIgnoreCase))
-                    {
-                        ipAddress = part.Split('=')[1].Trim('"').Trim();
-                        // Handle bracketed IPv6 with ports if necessary
-                        if (ipAddress.StartsWith("[") && ipAddress.EndsWith("]"))
-                        {
-                            ipAddress = ipAddress.Trim('[', ']');
-                        }
-                        break;
-                    }
-                }
+                remoteIp = remoteIp.MapToIPv4();
             }
+            return remoteIp.ToString();
         }
 
-        // 3. Check X-Forwarded-For header (Most common for standard reverse proxies like Nginx, AWS ELB, Azure)
-        if (string.IsNullOrEmpty(ipAddress) || !IPAddress.TryParse(ipAddress, out _))
-        {
-            var xForwardedFor = context.Request.Headers["X-Forwarded-For"].FirstOrDefault();
-            if (!string.IsNullOrEmpty(xForwardedFor))
-            {
-                // The X-Forwarded-For header can contain a comma-separated list of IPs (Client, Proxy1, Proxy2...)
-                // The first IP is always the original client's real public IP.
-                var ips = xForwardedFor.Split(',');
-                if (ips.Length > 0)
-                {
-                    ipAddress = ips[0].Trim();
-                }
-            }
-        }
-
-        // 4. Check other common proxy headers
-        if (string.IsNullOrEmpty(ipAddress) || !IPAddress.TryParse(ipAddress, out _))
-        {
-            ipAddress = context.Request.Headers["X-Real-IP"].FirstOrDefault();
-        }
-
-        // 5. Fallback to direct connection RemoteIpAddress if no proxy headers are found
-        if (string.IsNullOrEmpty(ipAddress) || !IPAddress.TryParse(ipAddress, out _))
-        {
-            var remoteIp = context.Connection.RemoteIpAddress;
-            if (remoteIp != null)
-            {
-                // Map IPv4-mapped IPv6 addresses back to standard IPv4 if needed
-                if (remoteIp.IsIPv4MappedToIPv6)
-                {
-                    remoteIp = remoteIp.MapToIPv4();
-                }
-                ipAddress = remoteIp.ToString();
-            }
-        }
-
-        // Cleanup potential port numbers appended to the IP string (e.g., "123.45.67.89:54321")
-        if (!string.IsNullOrEmpty(ipAddress) && ipAddress.Contains(':') && IPAddress.TryParse(ipAddress, out var parsedIp))
-        {
-            ipAddress = parsedIp.ToString();
-        }
-        else if (!string.IsNullOrEmpty(ipAddress) && ipAddress.Contains(':'))
-        {
-            // Fallback split if standard parse fails due to trailing port notation on raw strings
-            var lastColonIndex = ipAddress.LastIndexOf(':');
-            // Ensure it's not an IPv6 address colon string mismatch
-            if (lastColonIndex > 0 && !ipAddress.Contains(']'))
-            {
-                ipAddress = ipAddress.Substring(0, lastColonIndex);
-            }
-        }
-
-        return string.IsNullOrEmpty(ipAddress) ? null : ipAddress;
+        return null;
     }
+
+    private static string? GetFirstIpAddress(string headerValue)
+    {
+        var span = headerValue.AsSpan().Trim();
+        var commaIndex = span.IndexOf(',');
+        if (commaIndex >= 0)
+        {
+            span = span[..commaIndex].Trim();
+        }
+        return CleanIpSpan(span);
+    }
+
+    private static string? ParseForwardedHeader(string headerValue)
+    {
+        var span = headerValue.AsSpan();
+        while (!span.IsEmpty)
+        {
+            var semicolonIndex = span.IndexOf(';');
+            var segment = semicolonIndex >= 0 ? span[..semicolonIndex] : span;
+            segment = segment.Trim();
+
+            if (segment.StartsWith("for=", StringComparison.OrdinalIgnoreCase))
+            {
+                var ipSpan = segment[4..].Trim().Trim('"');
+                if (ipSpan.StartsWith("[", StringComparison.Ordinal) && ipSpan.EndsWith("]", StringComparison.Ordinal))
+                {
+                    ipSpan = ipSpan[1..^1];
+                }
+                return CleanIpSpan(ipSpan);
+            }
+
+            if (semicolonIndex < 0) break;
+            span = span[(semicolonIndex + 1)..];
+        }
+        return null;
+    }
+
+    private static string? CleanIpString(string rawIp)
+    {
+        return CleanIpSpan(rawIp.AsSpan().Trim());
+    }
+
+    private static string? CleanIpSpan(ReadOnlySpan<char> span)
+    {
+        if (span.IsEmpty) return null;
+
+        var ipStr = span.ToString();
+        if (IPAddress.TryParse(ipStr, out var parsed))
+        {
+            return parsed.ToString();
+        }
+
+        var lastColon = span.LastIndexOf(':');
+        if (lastColon > 0)
+        {
+            var hostPort = span[..lastColon].Trim().Trim('[').Trim(']');
+            var hostStr = hostPort.ToString();
+            if (IPAddress.TryParse(hostStr, out parsed))
+            {
+                return parsed.ToString();
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsValidIp(string? ip) => !string.IsNullOrEmpty(ip) && IPAddress.TryParse(ip, out _);
 
     public void Dispose()
     {
         _reader?.Dispose();
         _memoryStream?.Dispose();
+        GC.SuppressFinalize(this);
     }
 }

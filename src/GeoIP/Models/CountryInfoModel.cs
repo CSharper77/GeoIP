@@ -1,8 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-
-namespace GeoIP.Models;
+﻿namespace GeoIP.Models;
 
 public class CountryInfoModel
 {
@@ -12,7 +8,9 @@ public class CountryInfoModel
 
     public string? CountryImageBase64 { get; set; }
 
-    public string? CountryImageBase64ForHtml => $"data:image/svg+xml;base64, {CountryImageBase64}";
+    public string? CountryImageBase64ForHtml => string.IsNullOrEmpty(CountryImageBase64)
+        ? null
+        : $"data:image/svg+xml;base64,{CountryImageBase64}";
 
     public string? CountryUrl { get; set; }
 }
