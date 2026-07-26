@@ -17,7 +17,6 @@ public class GeoIPService : IDisposable, IGeoIPService
     private const string DefaultUnknownCountryIsoCode = "nn";
     private GeoIpInfoModel _unknownConfigurationModel = null!;
     private bool _initialized;
-
     public void Initialize(ILogger<GeoIPService> logger)
     {
         if (_initialized) return;
