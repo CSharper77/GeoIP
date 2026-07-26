@@ -1,25 +1,34 @@
 ﻿using System.Collections.Frozen;
+using System.Diagnostics;
 using System.Net;
 using System.Reflection;
 using GeoIP.Models;
 using MaxMind.GeoIP2;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 
 namespace GeoIP;
 
 public class GeoIPService : IDisposable, IGeoIPService
 {
-    private readonly DatabaseReader _reader;
-    private readonly MemoryStream _memoryStream;
-    private readonly FrozenDictionary<string, string> _flagsCache;
+    private DatabaseReader _reader = null!;
+    private MemoryStream _memoryStream = null!;
+    private FrozenDictionary<string, string> _flagsCache = null!;
     private const string DefaultUnknownCountryIsoCode = "nn";
-    private GeoIpInfoModel UnknownConfigurationModel { get; }
+    private GeoIpInfoModel _unknownConfigurationModel = null!;
+    private bool _initialized;
 
-    public GeoIPService()
+    public void Initialize(ILogger<GeoIPService> logger)
     {
+        if (_initialized) return;
+        _initialized = true;
+        logger.LogInformation("GeoIP initializing...");
+        var totalSw = Stopwatch.StartNew();
+
         var assembly = Assembly.GetExecutingAssembly();
         const string resourceName = "GeoIP.Resources.GeoLite2-Country.mmdb";
 
+        var sw = Stopwatch.StartNew();
         using (var resourceStream = assembly.GetManifestResourceStream(resourceName))
         {
             if (resourceStream == null)
@@ -33,9 +42,42 @@ public class GeoIPService : IDisposable, IGeoIPService
         }
 
         _reader = new DatabaseReader(_memoryStream);
+        sw.Stop();
+        logger.LogInformation("GeoLite2 database loaded in {Elapsed}ms", sw.ElapsedMilliseconds);
 
+        sw.Restart();
+        _flagsCache = LoadFlagsCache(assembly);
+        sw.Stop();
+        logger.LogInformation("Flags cache loaded ({Count} entries) in {Elapsed}ms", _flagsCache.Count, sw.ElapsedMilliseconds);
+
+        sw.Restart();
+        var unknownCountryName = CountryTranslations.TryGetValue(DefaultUnknownCountryIsoCode, out var translated)
+            ? translated
+            : "Unknown";
+
+        _unknownConfigurationModel = new GeoIpInfoModel
+        {
+            IP = "Unknown",
+            CountryInfo = new CountryInfoModel
+            {
+                Country = unknownCountryName,
+                CountryImageBase64 = GetFlagBase64(DefaultUnknownCountryIsoCode),
+                CountryUrl = $"_content/GeoIP/flags/{DefaultUnknownCountryIsoCode}.svg",
+                CountryIsoCode = DefaultUnknownCountryIsoCode
+            }
+        };
+        sw.Stop();
+        logger.LogInformation("Unknown country model built in {Elapsed}ms", sw.ElapsedMilliseconds);
+
+        totalSw.Stop();
+        logger.LogInformation("GeoIP initialization completed in {Elapsed}ms", totalSw.ElapsedMilliseconds);
+    }
+
+    private static FrozenDictionary<string, string> LoadFlagsCache(Assembly assembly)
+    {
         var flagsDict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         const string prefix = "GeoIP.wwwroot.flags.";
+
         foreach (var name in assembly.GetManifestResourceNames())
         {
             if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !name.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
@@ -50,30 +92,15 @@ public class GeoIPService : IDisposable, IGeoIPService
             var isoCode = name[prefix.Length..^4];
             flagsDict[isoCode] = Convert.ToBase64String(ms.ToArray());
         }
-        _flagsCache = flagsDict.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
-        var unknownCountryName = CountryTranslations.TryGetValue(DefaultUnknownCountryIsoCode, out var translated)
-            ? translated
-            : "Unknown";
-
-        UnknownConfigurationModel = new GeoIpInfoModel
-        {
-            IP = "Unknown",
-            CountryInfo = new CountryInfoModel
-            {
-                Country = unknownCountryName,
-                CountryImageBase64 = GetFlagBase64(DefaultUnknownCountryIsoCode),
-                CountryUrl = $"_content/GeoIP/flags/{DefaultUnknownCountryIsoCode}.svg",
-                CountryIsoCode = DefaultUnknownCountryIsoCode
-            }
-        };
+        return flagsDict.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
     }
 
     public GeoIpInfoModel GetGeoIP(string? ip)
     {
         if (string.IsNullOrWhiteSpace(ip))
         {
-            return UnknownConfigurationModel;
+            return _unknownConfigurationModel;
         }
 
         return GetModelUsingIP(ip);
@@ -84,7 +111,7 @@ public class GeoIPService : IDisposable, IGeoIPService
         var ipString = GetClientIpAddress(context);
         if (string.IsNullOrWhiteSpace(ipString))
         {
-            return UnknownConfigurationModel;
+            return _unknownConfigurationModel;
         }
 
         return GetModelUsingIP(ipString);
@@ -94,13 +121,13 @@ public class GeoIPService : IDisposable, IGeoIPService
     {
         if (!IPAddress.TryParse(ipString, out var ipAddress) || !_reader.TryCountry(ipAddress, out var response))
         {
-            return UnknownConfigurationModel;
+            return _unknownConfigurationModel;
         }
 
         var isoCode = response.Country.IsoCode;
         string countryIso = !string.IsNullOrWhiteSpace(isoCode)
             ? isoCode
-            : (UnknownConfigurationModel.CountryInfo.CountryIsoCode ?? DefaultUnknownCountryIsoCode);
+            : (_unknownConfigurationModel.CountryInfo.CountryIsoCode ?? DefaultUnknownCountryIsoCode);
 
         string countryName;
         if (!string.IsNullOrEmpty(isoCode) && CountryTranslations.TryGetValue(isoCode, out var translated))
@@ -109,7 +136,7 @@ public class GeoIPService : IDisposable, IGeoIPService
         }
         else
         {
-            countryName = response.Country.Name ?? UnknownConfigurationModel.CountryInfo.Country ?? "Unknown";
+            countryName = response.Country.Name ?? _unknownConfigurationModel.CountryInfo.Country ?? "Unknown";
         }
 
         return new GeoIpInfoModel
@@ -130,7 +157,7 @@ public class GeoIPService : IDisposable, IGeoIPService
         var isoCode = string.IsNullOrWhiteSpace(countryIsoCode) ? DefaultUnknownCountryIsoCode : countryIsoCode;
         var countryName = CountryTranslations.TryGetValue(isoCode, out var translated)
             ? translated!
-            : UnknownConfigurationModel.CountryInfo.Country;
+            : _unknownConfigurationModel.CountryInfo.Country;
 
         return new CountryInfoModel
         {
@@ -154,35 +181,30 @@ public class GeoIPService : IDisposable, IGeoIPService
 
         var headers = context.Request.Headers;
 
-        // 1. Check Cloudflare header
         if (headers.TryGetValue("CF-Connecting-IP", out var cfIp) && !string.IsNullOrWhiteSpace(cfIp))
         {
             var rawIp = GetFirstIpAddress(cfIp.ToString());
             if (IsValidIp(rawIp)) return rawIp;
         }
 
-        // 2. Check standard Forwarded header (RFC 7239)
         if (headers.TryGetValue("Forwarded", out var forwarded) && !string.IsNullOrWhiteSpace(forwarded))
         {
             var rawIp = ParseForwardedHeader(forwarded.ToString());
             if (IsValidIp(rawIp)) return rawIp;
         }
 
-        // 3. Check X-Forwarded-For header
         if (headers.TryGetValue("X-Forwarded-For", out var xForwardedFor) && !string.IsNullOrWhiteSpace(xForwardedFor))
         {
             var rawIp = GetFirstIpAddress(xForwardedFor.ToString());
             if (IsValidIp(rawIp)) return rawIp;
         }
 
-        // 4. Check X-Real-IP
         if (headers.TryGetValue("X-Real-IP", out var xRealIp) && !string.IsNullOrWhiteSpace(xRealIp))
         {
             var rawIp = CleanIpString(xRealIp.ToString());
             if (IsValidIp(rawIp)) return rawIp;
         }
 
-        // 5. Fallback to RemoteIpAddress
         var remoteIp = context.Connection.RemoteIpAddress;
         if (remoteIp != null)
         {
